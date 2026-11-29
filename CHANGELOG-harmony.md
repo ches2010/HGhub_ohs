@@ -4,11 +4,42 @@
 上游前端 / Rust 侧的变更请看上游仓库的 release notes（本仓库同步上游时会在提交里注明基线）。
 
 当前 HAP 版本：**2.2.10**（`versionCode` 2002010，跟随上游 v2.2.10）
-试点分支 `sync/upstream-3.0.0-pilot`：**2.2.10-p4**（`versionCode` 2002022，QuickJS 源运行时试点 P1–P4，未合并 main）
+试点分支 `sync/upstream-3.0.0-pilot`：**2.2.10-p9**（`versionCode` 2002029，QuickJS 源运行时试点 P1–P9，未合并 main）
 技术栈：ArkWeb 宿主 + ArkTS 桥 + loopback HTTP 服务（`127.0.0.1:17860`）
 
 文末「[验证与测试记录](#验证与测试记录)」是移植过程中实际跑过的检查项（含命令、用例数与结果，
 以及**未覆盖**的部分），可作为回归时的自检清单。
+
+---
+
+## [2.2.10-p9] 2026-11-29 — QuickJS 源运行时试点 P9：v3 前端壳（非阻断式）
+
+- 新增「视频源」独立整页 `src/features/sources/SourceManagerPage.tsx`：复用 P7/P8 的导入、测试、更新、分享、移除、历史版本回滚能力，不再重复实现；复用设置页的 `ios-page` / `ios-settings-*` 外壳保证与现有页面视觉一致。
+- `App.tsx` 只增加一条页面路由 `Page.kind === "sources"`（lazy 加载），**不改启动流程、不做开屏门控**；设置页「视频源」分区顶部新增「打开完整源管理」入口，分区内仍有内联管理面板。
+- 新增 `src/shared/lib/sourcePilot.ts`：`useSourcePilotState()`（`source_state` 读取 + `hg:sources-changed` 广播订阅）、`isDemoOnlyState()`、`DEMO_OFFLINE_ID`。
+- 新增 `src/app/DemoSourceBanner.tsx`：仅当「**只装了离线示例源、没有任何正式源**」时于移动端顶部提示，可关闭并写入 `hghubx_demo_banner_dismissed` 记住；`fs/clean/locked` 状态下自动隐藏；移除示例源后自然消失。
+- `src/shared/model/store.tsx`：`Page` / `PageInput` 增加 `{ kind: "sources" }`。
+
+### 与上游 v3 的有意偏离（重要）
+
+上游 v3 的 `AcceptedApp.tsx` / `SourceGate` 是**阻塞式**门控：`activeSourceId` 为空就全屏 `SourceOnboarding` 挡住整个 App。fork 不能照搬，原因是：
+
+- fork 的正文内容来自站点（huangguoai.com + edge 接口），**不依赖 QuickJS 源**；若照搬，不装源的普通用户开屏即被挡住，主站功能直接不可用。
+- 上游 `DemoSourceBanner` 判断的是「当前激活源是 demo-offline」，而 fork 原启动自检每次冷启动都会 `activate(DEMO_ID)`，会**每次开屏都弹「移除示例源」**。
+
+因此本阶段采用**非阻断式**落地：不做开屏门控，源管理提升为可从设置进入的整页，demo 提示收窄为「只有示例源」且可关闭并记忆。
+
+### 同时修复的启动自检缺陷
+
+`EntryAbility.runSourcePilotTest()` 原本每次冷启动都无条件 `importDemo()` → `test()` → `activate(DEMO_ID)`，有两个真实后果：
+
+1. 会把用户自己选的正式源**顶掉**，切回示例源；
+2. 用户移除示例源后，下次冷启动又会被装回来。
+
+改为：仅在 `state().installed.length === 0`（空库首启）时才 `importDemo()` 播种；且仅当「首次播种」或「启动时没有激活源」才 `activate(DEMO_ID)`；`test` / `hostPilotCheck` / `packagePilotCheck` 自检日志在示例源存在时照常输出，示例源不存在时跳过 `test` 但仍跑 host/package 自检。拆出 `afterDemoSeed()` / `logHostAndPackage()` 两个私有方法，保持 ArkTS 显式类型。
+
+- 提交 `284db34`（壳）、`247baf4`（启动自检修复）；构建 run 53（壳）、run 54（含修复）。
+- 已知遗留：`platform` 仍上报 `android`（封闭联合类型喂 CSS `data-platform`，改动有样式回归风险，单独处理）。
 
 ---
 

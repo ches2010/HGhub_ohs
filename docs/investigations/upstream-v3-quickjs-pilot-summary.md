@@ -61,6 +61,7 @@
 | P6 | hghubx:// 深链导入（上游暂存/取走契约） | `2c8a079` | run 46 |
 | P7 | 上游源管理 UX 对齐（徽标/内联测试/空态试用/粘贴） | `f44503b` | run 47 |
 | P8 | 版本级备份与精确回滚（`source_revert_version`） | `82ecbdf` `0271f29` | run 52 |
+| P9 | v3 前端壳（非阻断式）：源管理整页 + demo 提示 + 启动自检修复 | `284db34` `247baf4` | run 53 / 54 |
 
 关键真机验证输出：
 
@@ -89,7 +90,8 @@ P4 真机链路：jsDelivr URL 导入 v1.0.0（trusted，指纹 `81:f0:13:0c:db:
 ## 7. 已知限制与后续工作
 
 - 未接桥命令：`source_lan_push_*`、`tv_peer_pair_qr` / `tv_peer_sync`、`cache_stats` / `cache_set_limit` / `cache_clear`。
-- 旧前端平台识别仍输出 `[env] platform=android`，接 v3 UI 时改 HarmonyOS。
+- 前端平台识别仍输出 `[env] platform=android`（`Platform` 是封闭联合类型并直喂 CSS `data-platform`，改动有样式回归风险，需单独阶段处理）。
+- v3 前端壳为**非阻断式**，与上游有意偏离：上游 `SourceGate` 用「无激活源」全屏挡住整个 App，但 fork 正文内容来自站点、不依赖 QuickJS 源，照搬会让不装源的用户无法使用主站；上游 `DemoSourceBanner` 判断「激活源是 demo」也会因 fork 启动自检曾自动激活 demo 而每次开屏弹出。因此 fork 只做「从设置进入的源管理整页」+「只有示例源时可关闭并记忆的提示」。
 - 版本级备份已支持（每源最多 5 份历史包，可精确回滚）；仍无「按时间点整库快照」式备份。
 - `host.fetch` 未做逐跳重定向校验与 DNS 固定。
 - 版本切换 `3.0.0` / `3000000` 与合并 `main` / 打 tag / 发布 Release：须待全量回归并获维护者明确授权。
@@ -103,6 +105,7 @@ P4 真机链路：jsDelivr URL 导入 v1.0.0（trusted，指纹 `81:f0:13:0c:db:
 - `harmony/entry/src/main/resources/rawfile/quickjs/{demo-offline,p3b-signed}/`
 - `sources/pilot/p4-demo/{package.json,latest.json}`（P4 已发布源包）
 - `src/features/settings/SourceManagerSettings.tsx`、`src/features/settings/Settings.tsx`、`src/hg-bridge/core.ts`
+- P9 前端壳：`src/features/sources/SourceManagerPage.tsx`、`src/app/DemoSourceBanner.tsx`、`src/shared/lib/sourcePilot.ts`、`src/app/App.tsx`（新增 `sources` 路由 + 挂载 demo 提示）、`src/shared/model/store.tsx`（`Page` 联合类型）
 - 既有阶段文档：`upstream-v3-quickjs-feasibility.md`、`upstream-v3-quickjs-p1a-result.md`、`upstream-v3-quickjs-p1b-result.md`、`upstream-v3-quickjs-p3a-plan.md`、`upstream-v3-quickjs-p3b-plan.md`
 
 ## 9. 上游依据
