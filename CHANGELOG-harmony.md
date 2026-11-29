@@ -4,11 +4,31 @@
 上游前端 / Rust 侧的变更请看上游仓库的 release notes（本仓库同步上游时会在提交里注明基线）。
 
 当前 HAP 版本：**2.2.10**（`versionCode` 2002010，跟随上游 v2.2.10）
-试点分支 `sync/upstream-3.0.0-pilot`：**2.2.10-p11**（`versionCode` 2002031，QuickJS 源运行时试点 P1–P11，未合并 main）
+试点分支 `sync/upstream-3.0.0-pilot`：**2.2.10-p12**（`versionCode` 2002032，QuickJS 源运行时试点 P1–P12，未合并 main）
 技术栈：ArkWeb 宿主 + ArkTS 桥 + loopback HTTP 服务（`127.0.0.1:17860`）
 
 文末「[验证与测试记录](#验证与测试记录)」是移植过程中实际跑过的检查项（含命令、用例数与结果，
 以及**未覆盖**的部分），可作为回归时的自检清单。
+
+---
+
+## [2.2.10-p12] 2026-11-29 — 整库快照备份 + 真实平台标识
+
+### 整库快照（补齐 P8 只做「按源版本」的空白）
+
+- `SourceManager` 新增 `snapshotCreate` / `snapshotList` / `snapshotRestore` / `snapshotDelete`：
+  - 快照是**整库一次性副本**：全部源包原文 + 各自历史版本 + `active.json` + `allowUntrusted` 门禁，写成 `filesDir/snapshots/<时间戳>.json`，另用 `index.json` 维护清单（不依赖 `readdirSync`）。
+  - 最多 10 份，最旧自动淘汰；`label` 最长 32 字符。
+  - 恢复是**整体替换**：先对所有包做 Ed25519 验签，任何一份失败就整单拒绝（避免清到一半）；通过后清空当前源库、写回快照内容，并把 `activeId`/`previousId` 校正到快照内实际存在的源，避免指向不存在的 id。
+- 命令 `source_snapshot_create` / `source_snapshot_list` / `source_snapshot_restore` / `source_snapshot_delete`（自有扩展，上游无对应命令）；`Index.ets` 已注册四个 JS 方法。
+- 源管理整页新增「整库快照」区：创建、列表（时间 · 标签 · 源数）、恢复（二次确认）、删除（二次确认）。
+
+### 真实平台标识
+
+- 新增 `runtimePlatform`（`harmonyos` / `android` / ...），`main.tsx` 的 `[env]` 指纹与 `app.boot` 遥测改用它，日志不再把鸿蒙报成 `android`。
+- **`platform` 有意保持 "android"**：它同时喂 `plat-${platform}` 的 CSS 与返回键/键盘等「安卓外壳」分支，改成 `harmonyos` 会丢样式且返回键失效；两个概念分开，注释已写明别拿 `platform` 当身份用。
+
+- 版本 `2.2.10-p12` / `2002032`；提交 `b13a6b8`；构建 run 57。
 
 ---
 

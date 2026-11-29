@@ -64,6 +64,7 @@
 | P9 | v3 前端壳（非阻断式）：源管理整页 + demo 提示 + 启动自检修复 | `284db34` `247baf4` | run 53 / 54 |
 | P10 | 移除源时清理版本备份（P8 遗留） | `c10f59b` | run 55 |
 | P11 | 媒体磁盘缓存 + `cache_stats`/`cache_set_limit`/`cache_clear` | `227e551` | run 56 |
+| P12 | 整库快照备份 + `runtimePlatform` 真实平台标识 | `b13a6b8` | run 57 |
 
 关键真机验证输出：
 
@@ -93,9 +94,9 @@ P4 真机链路：jsDelivr URL 导入 v1.0.0（trusted，指纹 `81:f0:13:0c:db:
 
 - 已接：`cache_stats` / `cache_set_limit` / `cache_clear`（P11，封面磁盘缓存，设置页可见占用与上限）。
 - 未接桥命令：`source_lan_push_*`、`tv_peer_pair_qr` / `tv_peer_sync`。fork 前端没有 TV 配对 UI（`TvLanPushPanel` / `tvSync` / `QrCode`），这些命令无调用方；上游实现是 LAN TCP/UDP 服务 + 配对密钥存储，需与 UI 一并移植才有意义。
-- 前端平台识别仍输出 `[env] platform=android`（`Platform` 是封闭联合类型并直喂 CSS `data-platform`，改动有样式回归风险，需单独阶段处理）。
+- 平台识别：`[env]` 已改报真实 `runtimePlatform=harmonyos`；`platform` 仍为 `android` 是刻意的（喂 CSS `plat-*` 与安卓外壳分支）。
 - v3 前端壳为**非阻断式**，与上游有意偏离：上游 `SourceGate` 用「无激活源」全屏挡住整个 App，但 fork 正文内容来自站点、不依赖 QuickJS 源，照搬会让不装源的用户无法使用主站；上游 `DemoSourceBanner` 判断「激活源是 demo」也会因 fork 启动自检曾自动激活 demo 而每次开屏弹出。因此 fork 只做「从设置进入的源管理整页」+「只有示例源时可关闭并记忆的提示」。
-- 版本级备份已支持（每源最多 5 份历史包，可精确回滚）；仍无「按时间点整库快照」式备份。
+- 备份：版本级（每源最多 5 份，可精确回滚）+ 整库快照（最多 10 份，可整体恢复）。
 - `host.fetch` 未做逐跳重定向校验与 DNS 固定。
 - 版本切换 `3.0.0` / `3000000` 与合并 `main` / 打 tag / 发布 Release：须待全量回归并获维护者明确授权。
 
