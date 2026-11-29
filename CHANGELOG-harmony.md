@@ -4,11 +4,21 @@
 上游前端 / Rust 侧的变更请看上游仓库的 release notes（本仓库同步上游时会在提交里注明基线）。
 
 当前 HAP 版本：**2.2.10**（`versionCode` 2002010，跟随上游 v2.2.10）
-试点分支 `sync/upstream-3.0.0-pilot`：**2.2.10-p9**（`versionCode` 2002029，QuickJS 源运行时试点 P1–P9，未合并 main）
+试点分支 `sync/upstream-3.0.0-pilot`：**2.2.10-p10**（`versionCode` 2002030，QuickJS 源运行时试点 P1–P10，未合并 main）
 技术栈：ArkWeb 宿主 + ArkTS 桥 + loopback HTTP 服务（`127.0.0.1:17860`）
 
 文末「[验证与测试记录](#验证与测试记录)」是移植过程中实际跑过的检查项（含命令、用例数与结果，
 以及**未覆盖**的部分），可作为回归时的自检清单。
+
+---
+
+## [2.2.10-p10] 2026-11-29 — QuickJS 源试点收尾：移除源时清理版本备份
+
+- 修复 P8 遗留：`SourceManager.remove()` 只删 `manifest.json` / `source.js` / `package.json` / `storage.json`，未处理版本备份。
+- 实际后果（不只是留垃圾）：`versions/` 子目录非空导致 `fileIo.rmdirSync(dir)` 失败、源目录删不掉；`<id>-versions.json` 留在 root 下，**移除后重新导入同一 id 会读到上一轮的假历史版本，界面可点回滚并滚回旧包**。
+- 现在移除顺序：按 `readVersions(id)` 清单逐个删 `versions/<v>.json` → `rmdir versions/`（无历史版本时忽略）→ 删 `<id>-versions.json` → 删源文件 → `rmdir` 源目录。
+- 未新增 `readdirSync` 依赖（目标 SDK 不存在该 API），仍以清单为准。
+- 版本 `2.2.10-p10` / `2002030`；提交 `c10f59b`；构建 run 55。
 
 ---
 
