@@ -266,6 +266,19 @@ export class SourceManager {
       throw new Error('source not installed');
     }
     const dir = this.packageDir(id);
+    /* 先清版本备份：versions/ 非空会让 rmdirSync 失败删不掉目录；
+       <id>-versions.json 留在 root 下会让「移除后重新导入同 id」读到上一轮的假历史版本，
+       界面上还能点回滚、滚回旧包。必须与源一起清掉。 */
+    const versions: string[] = this.readVersions(id);
+    for (const v of versions) {
+      this.removeFile(this.versionsDir(id) + '/' + v + '.json');
+    }
+    try {
+      fileIo.rmdirSync(this.versionsDir(id));
+    } catch (e) {
+      /* 没有历史版本时目录本就不存在，属正常 */
+    }
+    this.removeFile(this.versionsManifest(id));
     this.removeFile(dir + '/manifest.json');
     this.removeFile(dir + '/source.js');
     this.removeFile(dir + '/package.json');

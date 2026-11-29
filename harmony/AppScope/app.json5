@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.hghubx.harmony",
     "vendor": "hghubx",
-    "versionCode": 2002029,
-    "versionName": "2.2.10-p9",
+    "versionCode": 2002030,
+    "versionName": "2.2.10-p10",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
