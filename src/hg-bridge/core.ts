@@ -1949,6 +1949,14 @@ export async function invoke<T = Json>(cmd: string, args: Record<string, Json> =
       return (await nativeInvoke("sourceRevertVersion", String(a.id ?? ""), String(a.version ?? ""))) as T;
     case "source_import_demo":
       return (await nativeInvoke("sourceImportDemo")) as T;
+    case "source_snapshot_create":
+      return (await nativeInvoke("sourceSnapshotCreate", String(a.label ?? ""))) as T;
+    case "source_snapshot_list":
+      return (await nativeInvoke("sourceSnapshotList")) as T;
+    case "source_snapshot_restore":
+      return (await nativeInvoke("sourceSnapshotRestore", String(a.file ?? ""))) as T;
+    case "source_snapshot_delete":
+      return (await nativeInvoke("sourceSnapshotDelete", String(a.file ?? ""))) as T;
 
     default:
       return notPorted(cmd);

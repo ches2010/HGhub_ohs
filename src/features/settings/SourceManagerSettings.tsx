@@ -46,6 +46,21 @@ interface SourceUpdateResult {
   toVersion?: string;
 }
 
+interface SnapshotSummary {
+  file: string;
+  createdAt: number;
+  label: string;
+  count: number;
+}
+
+function fmtTime(ms: number): string {
+  try {
+    return new Date(ms).toLocaleString();
+  } catch {
+    return String(ms);
+  }
+}
+
 interface TestChip {
   ok: boolean;
   text: string;
@@ -75,6 +90,9 @@ export default function SourceManagerSettings() {
   const [confirmRevertKey, setConfirmRevertKey] = useState("");
   const [lastResult, setLastResult] = useState("");
   const [tests, setTests] = useState<Record<string, TestChip>>({});
+  const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
+  const [confirmRestoreFile, setConfirmRestoreFile] = useState("");
+  const [confirmDeleteFile, setConfirmDeleteFile] = useState("");
 
   const installed: SourceInstallEntry[] = state?.installed ?? [];
   const activeId: string | null = state?.activeId ?? null;
@@ -91,7 +109,16 @@ export default function SourceManagerSettings() {
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  const refreshSnapshots = useCallback(async (): Promise<void> => {
+    try {
+      const list = await invoke<SnapshotSummary[]>("source_snapshot_list");
+      setSnapshots(Array.isArray(list) ? list : []);
+    } catch {
+      /* 快照目录还没建立时忽略 */
+    }
+  }, []);
+
+  useEffect(() => { void refresh(); void refreshSnapshots(); }, [refresh, refreshSnapshots]);
 
   // 深链等旁路导入完成后广播刷新；带 detail 时把结果回显到结果区
   useEffect(() => {
@@ -263,6 +290,55 @@ export default function SourceManagerSettings() {
     });
   };
 
+  const doCreateSnapshot = (): void => {
+    if (busy.length > 0) return;
+    setBusy("snapshot:create");
+    void invoke<SnapshotSummary>("source_snapshot_create", { label: tr("手动备份") })
+      .then(async (snap) => {
+        toast(tr("已创建快照（{0} 个源）", String(snap?.count ?? 0)), "ok");
+        setLastResult(tr("快照 {0} · {1} 个源", fmtTime(snap?.createdAt ?? Date.now()), String(snap?.count ?? 0)));
+        await refreshSnapshots();
+      })
+      .catch((e) => toast(errText(e), "info"))
+      .finally(() => setBusy(""));
+  };
+
+  const doRestoreSnapshot = (file: string): void => {
+    if (confirmRestoreFile !== file) {
+      setConfirmRestoreFile(file);
+      setConfirmDeleteFile("");
+      return;
+    }
+    setConfirmRestoreFile("");
+    setBusy(`snapshot:restore:${file}`);
+    void invoke("source_snapshot_restore", { file })
+      .then(async () => {
+        toast(tr("已从快照恢复"), "ok");
+        setLastResult(tr("已恢复快照：{0}", file));
+        await refresh();
+        await refreshSnapshots();
+      })
+      .catch((e) => toast(errText(e), "info"))
+      .finally(() => setBusy(""));
+  };
+
+  const doDeleteSnapshot = (file: string): void => {
+    if (confirmDeleteFile !== file) {
+      setConfirmDeleteFile(file);
+      setConfirmRestoreFile("");
+      return;
+    }
+    setConfirmDeleteFile("");
+    setBusy(`snapshot:delete:${file}`);
+    void invoke<SnapshotSummary[]>("source_snapshot_delete", { file })
+      .then((list) => {
+        setSnapshots(Array.isArray(list) ? list : []);
+        toast(tr("快照已删除"), "ok");
+      })
+      .catch((e) => toast(errText(e), "info"))
+      .finally(() => setBusy(""));
+  };
+
   const doSetAllowUntrusted = (allow: boolean): void => {
     run("allow", async () => {
       await invoke("source_set_allow_untrusted", { allow });
@@ -398,6 +474,36 @@ export default function SourceManagerSettings() {
           </Surface>
         );
       })}
+
+      <Surface className="flex flex-col items-stretch gap-2 rounded-(--r-md) bg-s3/50 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[13px] font-semibold text-on">{tr("整库快照")}</span>
+          <Button disabled={busy.length > 0} onClick={doCreateSnapshot}
+            className="h-7 rounded-(--r-sm) bg-s4 px-2.5 text-[12px] text-on pressable disabled:opacity-50">
+            {busy === "snapshot:create" ? tr("备份中…") : tr("创建快照")}
+          </Button>
+        </div>
+        <div className="text-[11px] text-mut">
+          {tr("把全部视频源、各自历史版本、激活状态与门禁打包成一份本地快照；最多保留 10 份，最旧自动淘汰。")}
+        </div>
+        {snapshots.length === 0 && <div className="text-[11px] text-mut">{tr("还没有快照")}</div>}
+        {snapshots.map((snap) => (
+          <div key={snap.file} className="flex flex-wrap items-center gap-1.5 rounded-(--r-sm) bg-s4/40 px-2 py-1.5">
+            <span className="font-mono text-[11px] text-mut">{fmtTime(snap.createdAt)}</span>
+            <span className="text-[11px] text-dim">{snap.label} · {String(snap.count)} {tr("个源")}</span>
+            <div className="ml-auto flex gap-1.5">
+              <Button disabled={busy.length > 0} onClick={() => doRestoreSnapshot(snap.file)}
+                className="h-6 rounded-(--r-sm) bg-primary px-2 text-[11px] text-on-primary pressable disabled:opacity-50">
+                {confirmRestoreFile === snap.file ? tr("确认恢复") : busy === `snapshot:restore:${snap.file}` ? tr("恢复中…") : tr("恢复")}
+              </Button>
+              <Button disabled={busy.length > 0} onClick={() => doDeleteSnapshot(snap.file)}
+                className="h-6 rounded-(--r-sm) bg-s3 px-2 text-[11px] text-danger pressable disabled:opacity-50">
+                {confirmDeleteFile === snap.file ? tr("确认删除") : busy === `snapshot:delete:${snap.file}` ? tr("删除中…") : tr("删除")}
+              </Button>
+            </div>
+          </div>
+        ))}
+      </Surface>
 
       {previousId !== null && (
         <Button disabled={busy.length > 0} onClick={doRollback}

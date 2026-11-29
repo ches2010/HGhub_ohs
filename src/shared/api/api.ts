@@ -26,6 +26,15 @@ export const isMacos = !isIos && /Macintosh|Mac OS X/i.test(ua);
 export const isLinux = !isAndroid && !isIos && !isMacos && /Linux|X11/i.test(ua);
 export const platform: "android" | "ios" | "windows" | "macos" | "linux" =
   isAndroid || isHarmony ? "android" : isIos ? "ios" : isMacos ? "macos" : isLinux ? "linux" : "windows";
+/**
+ * 真实运行平台，只用于日志/诊断/上报。
+ *
+ * `platform` 有意保持 "android"：它喂 `plat-${platform}` 的 CSS，并被返回键、
+ * 键盘处理等按 android 外壳分支，改成 "harmonyos" 会同时丢样式和返回键。
+ * 排障时需要区分鸿蒙，因此单独给一个真值，别拿 platform 当身份用。
+ */
+export const runtimePlatform: "harmonyos" | "android" | "ios" | "windows" | "macos" | "linux" =
+  isHarmony ? "harmonyos" : platform;
 /** WebView 内核版本：能不能走 MSE、能解哪些封装，是「无法播放」的首要判据。
  *  安卓取 Chrome/xxx（System WebView），Linux/macOS 取 WebKit 的 Version/xxx。 */
 export const webviewVersion =
@@ -177,6 +186,10 @@ export const api = {
   clearCache: () => invoke<{ clearedBytes: number; clearedItems: number; bytes: number; items: number; limitMb: number }>("cache_clear"),
   cacheStats: () => invoke<{ bytes: number; items: number; limitMb: number }>("cache_stats"),
   cacheSetLimit: (mb: number) => invoke<{ bytes: number; items: number; limitMb: number }>("cache_set_limit", { mb }),
+  sourceSnapshotCreate: (label: string) => invoke<{ file: string; createdAt: number; label: string; count: number }>("source_snapshot_create", { label }),
+  sourceSnapshotList: () => invoke<Array<{ file: string; createdAt: number; label: string; count: number }>>("source_snapshot_list"),
+  sourceSnapshotRestore: (file: string) => invoke<unknown>("source_snapshot_restore", { file }),
+  sourceSnapshotDelete: (file: string) => invoke<Array<{ file: string; createdAt: number; label: string; count: number }>>("source_snapshot_delete", { file }),
   netDiag: () => invoke<Record<string, unknown>>("net_diag"),
   postLike: (id: number, on: boolean, identity?: AccountIdentity) => call<unknown>("api_post_like", { id, on, expectedUserId: identity?.expectedUserId, expectedOrigin: identity?.expectedOrigin }),
   postCollect: (id: number, on: boolean, identity?: AccountIdentity) => call<unknown>("api_post_collect", { id, on, expectedUserId: identity?.expectedUserId, expectedOrigin: identity?.expectedOrigin }),

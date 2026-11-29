@@ -453,6 +453,38 @@ export class Bridge {
     return snapshot;
   }
 
+  sourceSnapshotCreate(reqId: string, label: string): void {
+    try {
+      this.reply(reqId, true, JSON.stringify(this.sourceManager.snapshotCreate(label)));
+    } catch (err) {
+      this.reply(reqId, false, (err as Error).message);
+    }
+  }
+
+  sourceSnapshotList(reqId: string): void {
+    try {
+      this.reply(reqId, true, JSON.stringify(this.sourceManager.snapshotList()));
+    } catch (err) {
+      this.reply(reqId, false, (err as Error).message);
+    }
+  }
+
+  sourceSnapshotRestore(reqId: string, file: string): void {
+    try {
+      this.reply(reqId, true, JSON.stringify(this.sourceManager.snapshotRestore(file)));
+    } catch (err) {
+      this.reply(reqId, false, (err as Error).message);
+    }
+  }
+
+  sourceSnapshotDelete(reqId: string, file: string): void {
+    try {
+      this.reply(reqId, true, JSON.stringify(this.sourceManager.snapshotDelete(file)));
+    } catch (err) {
+      this.reply(reqId, false, (err as Error).message);
+    }
+  }
+
   /* —— 媒体缓存（对齐上游 cache_stats / cache_set_limit / cache_clear） ——
    * 刻意**不做** `WebStorage.deleteAllData()`：那会顺带清掉 localStorage 里的登录态、
    * 线路选择与观看记录。这里清的是 LocalServer 的封面磁盘缓存（MediaCache）。 */

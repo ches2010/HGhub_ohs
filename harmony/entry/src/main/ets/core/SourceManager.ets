@@ -15,6 +15,8 @@ const SOURCE_ROOT = 'sources';
 export const DEMO_ID: string = 'com.hghubx.demo-offline';
 const MAX_STORAGE_KEYS = 64;
 const MAX_VERSION_BACKUPS = 5;
+const MAX_SNAPSHOTS = 10;
+const SNAPSHOT_SCHEMA = 1;
 const MAX_STORAGE_VALUE_BYTES = 32 * 1024;
 const MAX_ORIGINS = 16;
 const MAX_UPDATE_URLS = 8;
@@ -123,6 +125,38 @@ export interface SourceUpdateResult {
 
 interface SourceSettings {
   allowUntrusted: boolean;
+}
+
+/* —— 整库快照（P12） ——
+ * 与 P8 的「按源版本备份」不同：快照是整库状态的一次性副本，
+ * 含全部源包原文、各自的历史版本、激活态与 allowUntrusted 门禁。 */
+export interface SnapshotVersion {
+  version: string;
+  text: string;
+}
+
+export interface SnapshotSource {
+  id: string;
+  descriptor: SourceDescriptor;
+  packageText: string;
+  storageText: string;
+  versions: SnapshotVersion[];
+}
+
+export interface SnapshotFile {
+  schema: number;
+  createdAt: number;
+  label: string;
+  active: SourceActive;
+  allowUntrusted: boolean;
+  sources: SnapshotSource[];
+}
+
+export interface SnapshotSummary {
+  file: string;
+  createdAt: number;
+  label: string;
+  count: number;
 }
 
 interface Semver {
@@ -1116,6 +1150,249 @@ export class SourceManager {
     const file = fileIo.openSync(path, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
     fileIo.writeSync(file.fd, buffer);
     fileIo.closeSync(file.fd);
+  }
+
+  /* —— 整库快照（P12） —— */
+
+  snapshotsDir(): string {
+    return this.context.filesDir + '/snapshots';
+  }
+
+  snapshotList(): SnapshotSummary[] {
+    const list = this.readSnapshotIndex();
+    list.sort((a: SnapshotSummary, b: SnapshotSummary): number => b.createdAt - a.createdAt);
+    return list;
+  }
+
+  /** 把当前整库状态写成一份快照；最多保留 MAX_SNAPSHOTS 份，最旧先淘汰。 */
+  snapshotCreate(label: string): SnapshotSummary {
+    this.ensureDir(this.snapshotsDir());
+    const index = this.readIndex();
+    const active = this.readActive();
+    const settings = this.readSettings();
+    const sources: SnapshotSource[] = [];
+    for (const item of index) {
+      const pkgPath = this.packageDir(item.id) + '/package.json';
+      if (!this.exists(pkgPath)) {
+        continue;
+      }
+      const versions: SnapshotVersion[] = [];
+      for (const v of this.readVersions(item.id)) {
+        const vp = this.versionsDir(item.id) + '/' + v + '.json';
+        if (this.exists(vp)) {
+          const entry: SnapshotVersion = { version: v, text: this.readText(vp) };
+          versions.push(entry);
+        }
+      }
+      const storagePath = this.packageDir(item.id) + '/storage.json';
+      const source: SnapshotSource = {
+        id: item.id,
+        descriptor: item,
+        packageText: this.readText(pkgPath),
+        storageText: this.exists(storagePath) ? this.readText(storagePath) : '',
+        versions: versions
+      };
+      sources.push(source);
+    }
+    const createdAt = Date.now();
+    const file = String(createdAt) + '.json';
+    const snap: SnapshotFile = {
+      schema: SNAPSHOT_SCHEMA,
+      createdAt: createdAt,
+      label: this.cleanLabel(label),
+      active: active,
+      allowUntrusted: settings.allowUntrusted,
+      sources: sources
+    };
+    this.writeText(this.snapshotsDir() + '/' + file, JSON.stringify(snap));
+
+    const list = this.readSnapshotIndex();
+    const summary: SnapshotSummary = {
+      file: file,
+      createdAt: createdAt,
+      label: snap.label,
+      count: sources.length
+    };
+    list.push(summary);
+    list.sort((a: SnapshotSummary, b: SnapshotSummary): number => b.createdAt - a.createdAt);
+    while (list.length > MAX_SNAPSHOTS) {
+      const oldest = list.pop();
+      if (oldest !== undefined) {
+        this.removeFile(this.snapshotsDir() + '/' + oldest.file);
+      }
+    }
+    this.writeSnapshotIndex(list);
+    hilog.info(0x0000, TAG, 'source snapshot create ok file=%{public}s count=%{public}d', file, sources.length);
+    return summary;
+  }
+
+  /** 用快照整体替换当前源库。先全量校验，任何一份包验签失败就整单拒绝，避免清到一半。 */
+  snapshotRestore(file: string): SourceState {
+    if (!this.isSnapshotFile(file)) {
+      throw new Error('无效的快照文件名');
+    }
+    const path = this.snapshotsDir() + '/' + file;
+    if (!this.exists(path)) {
+      throw new Error('快照不存在');
+    }
+    const snap = JSON.parse(this.readText(path)) as SnapshotFile;
+    if (snap.schema !== SNAPSHOT_SCHEMA || !Array.isArray(snap.sources)) {
+      throw new Error('快照格式不受支持');
+    }
+    for (const item of snap.sources) {
+      if (!this.validId(item.id)) {
+        throw new Error('快照包含非法源 id');
+      }
+      const pkg = JSON.parse(item.packageText) as SourcePackage;
+      const signature = verifyPackage(pkg);
+      if (!snap.allowUntrusted && signature.status !== 'trusted') {
+        throw new Error('快照含未受信任源，已拒绝恢复');
+      }
+    }
+
+    const current = this.readIndex();
+    for (const item of current) {
+      this.wipeSourceFiles(item.id);
+    }
+    this.removeFile(this.root + '/installed.json');
+
+    const nextIndex: SourceDescriptor[] = [];
+    for (const item of snap.sources) {
+      const dir = this.packageDir(item.id);
+      this.ensureDir(dir);
+      this.writeText(dir + '/package.json', item.packageText);
+      if (item.storageText.length > 0) {
+        this.writeText(dir + '/storage.json', item.storageText);
+      }
+      const vdir = this.versionsDir(item.id);
+      const keptVersions: string[] = [];
+      if (item.versions.length > 0) {
+        this.ensureDir(vdir);
+      }
+      for (const v of item.versions) {
+        if (!this.validVersion(v.version)) {
+          continue;
+        }
+        this.writeText(vdir + '/' + v.version + '.json', v.text);
+        keptVersions.push(v.version);
+      }
+      this.writeText(this.versionsManifest(item.id), JSON.stringify(keptVersions));
+      const descriptor = item.descriptor;
+      descriptor.versions = keptVersions;
+      nextIndex.push(descriptor);
+    }
+    this.writeIndex(nextIndex);
+
+    const active = snap.active;
+    const hasActive = active.activeId !== null && this.indexHas(nextIndex, active.activeId);
+    const hasPrevious = active.previousId !== null && this.indexHas(nextIndex, active.previousId);
+    const nextActive: SourceActive = {
+      activeId: hasActive ? active.activeId : null,
+      previousId: hasPrevious ? active.previousId : null,
+      updatedAt: Date.now()
+    };
+    this.writeActive(nextActive);
+
+    this.allowUntrusted = snap.allowUntrusted;
+    this.ensureDir(this.root);
+    const settings: SourceSettings = { allowUntrusted: snap.allowUntrusted };
+    this.writeText(this.root + '/settings.json', JSON.stringify(settings));
+    hilog.info(0x0000, TAG, 'source snapshot restore ok file=%{public}s count=%{public}d', file, nextIndex.length);
+    return this.state();
+  }
+
+  snapshotDelete(file: string): SnapshotSummary[] {
+    if (!this.isSnapshotFile(file)) {
+      throw new Error('无效的快照文件名');
+    }
+    this.removeFile(this.snapshotsDir() + '/' + file);
+    const kept: SnapshotSummary[] = [];
+    for (const item of this.readSnapshotIndex()) {
+      if (item.file !== file) {
+        kept.push(item);
+      }
+    }
+    this.writeSnapshotIndex(kept);
+    hilog.info(0x0000, TAG, 'source snapshot delete ok file=%{public}s', file);
+    return this.snapshotList();
+  }
+
+  /** 清掉一个源在磁盘上的全部文件（含版本备份），供恢复时整体替换用。 */
+  private wipeSourceFiles(id: string): void {
+    const dir = this.packageDir(id);
+    for (const v of this.readVersions(id)) {
+      this.removeFile(this.versionsDir(id) + '/' + v + '.json');
+    }
+    try {
+      fileIo.rmdirSync(this.versionsDir(id));
+    } catch (e) {
+      /* 目录不存在时忽略 */
+    }
+    this.removeFile(this.versionsManifest(id));
+    this.removeFile(dir + '/manifest.json');
+    this.removeFile(dir + '/source.js');
+    this.removeFile(dir + '/package.json');
+    this.removeFile(dir + '/storage.json');
+    try {
+      fileIo.rmdirSync(dir);
+    } catch (e) {
+      /* 目录不存在时忽略 */
+    }
+  }
+
+  private indexHas(index: SourceDescriptor[], id: string): boolean {
+    for (const item of index) {
+      if (item.id === id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private isSnapshotFile(file: string): boolean {
+    return /^[0-9]{1,20}[.]json$/.test(file);
+  }
+
+  private cleanLabel(label: string): string {
+    const trimmed = label.trim();
+    if (trimmed.length === 0) {
+      return '手动快照';
+    }
+    return trimmed.length > 32 ? trimmed.substring(0, 32) : trimmed;
+  }
+
+  private readSnapshotIndex(): SnapshotSummary[] {
+    const path = this.snapshotsDir() + '/index.json';
+    if (!this.exists(path)) {
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(this.readText(path)) as SnapshotSummary[];
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+      const out: SnapshotSummary[] = [];
+      for (const item of parsed) {
+        if (typeof item.file === 'string' && this.isSnapshotFile(item.file)
+          && typeof item.createdAt === 'number') {
+          const entry: SnapshotSummary = {
+            file: item.file,
+            createdAt: item.createdAt,
+            label: typeof item.label === 'string' ? item.label : '手动快照',
+            count: typeof item.count === 'number' ? item.count : 0
+          };
+          out.push(entry);
+        }
+      }
+      return out;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  private writeSnapshotIndex(list: SnapshotSummary[]): void {
+    this.ensureDir(this.snapshotsDir());
+    this.writeText(this.snapshotsDir() + '/index.json', JSON.stringify(list));
   }
 
   private removeFile(path: string): void {

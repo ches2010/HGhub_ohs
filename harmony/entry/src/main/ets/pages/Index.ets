@@ -224,7 +224,8 @@ struct Index {
             ['http', 'setBase', 'openUrl', 'setOrientation', 'log', 'cacheStats', 'cacheSetLimit', 'cacheClear', 'setBackEnabled', 'background', 'netInfo',
             'playbackLogStatus', 'playbackLogSet', 'playbackLogAppend', 'playbackLogRead',
             'sourceState', 'sourceImportDemo', 'sourceTest', 'sourceActivate', 'sourceRollback', 'sourceRemove',
-            'sourceImport', 'sourceExportShareCode', 'sourceSetAllowUntrusted', 'sourceCheckUpdate', 'sourceSetAuthToken', 'sourceTakeDeepLink', 'requestPaste', 'sourceRevertVersion']
+            'sourceImport', 'sourceExportShareCode', 'sourceSetAllowUntrusted', 'sourceCheckUpdate', 'sourceSetAuthToken', 'sourceTakeDeepLink', 'requestPaste', 'sourceRevertVersion',
+            'sourceSnapshotCreate', 'sourceSnapshotList', 'sourceSnapshotRestore', 'sourceSnapshotDelete']
           );
           // 服务可能已经起来了：attach 之后补一次加载
           if (this.targetUrl.length > 0 && !this.pageLoaded) {

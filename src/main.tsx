@@ -5,7 +5,7 @@ import StartupGate from "./app/startup/LaunchAnimation";
 import { invoke } from "@tauri-apps/api/core";
 import "./index.css";
 import { initPlaybackLog, installPlaybackPageEvents, tracePlayback } from "./shared/diagnostics/playbackDiagnostics";
-import { APP_VERSION, LOCAL, logLine, platform, webviewVersion } from "./shared/api/api";
+import { APP_VERSION, LOCAL, logLine, runtimePlatform, webviewVersion } from "./shared/api/api";
 import { installLayoutDiagnostics } from "./shared/diagnostics/layoutDiagnostics";
 import { hasAcceptedAgreement } from "./shared/storage/usageAgreement";
 import { initLocale, useLocale } from "./shared/i18n";
@@ -38,14 +38,14 @@ function scheduleBootDiagnostics() {
     const hasMediaSource = "MediaSource" in window || "ManagedMediaSource" in window;
     /* 环境指纹：写进始终记录的 debug.log。用户复制诊断时不用再自报版本、平台、内核版本 */
     logLine(
-      `[env] ver=${APP_VERSION} platform=${platform} webview=${webviewVersion} ` +
+      `[env] ver=${APP_VERSION} platform=${runtimePlatform} webview=${webviewVersion} ` +
         `engine=${hasMediaSource ? "hls.js" : "native"} ` +
         `mss=${"MediaSource" in window ? "y" : "n"} media=${LOCAL} ` +
         `screen=${screen.width}x${screen.height} dpr=${devicePixelRatio} lang=${navigator.language}`,
     );
     /* 环境指纹也进结构化日志（开诊断后不会只有一行空跑） */
     tracePlayback("app.env", {
-      ver: APP_VERSION, platform, webview: webviewVersion,
+      ver: APP_VERSION, platform: runtimePlatform, webview: webviewVersion,
       engine: hasMediaSource ? "hls.js" : "native",
       media_source: "MediaSource" in window, managed_media_source: "ManagedMediaSource" in window,
       media_scheme: LOCAL.split(":")[0], screen: `${screen.width}x${screen.height}`,
