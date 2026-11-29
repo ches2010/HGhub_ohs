@@ -4,11 +4,28 @@
 上游前端 / Rust 侧的变更请看上游仓库的 release notes（本仓库同步上游时会在提交里注明基线）。
 
 当前 HAP 版本：**2.2.10**（`versionCode` 2002010，跟随上游 v2.2.10）
-试点分支 `sync/upstream-3.0.0-pilot`：**2.2.10-p10**（`versionCode` 2002030，QuickJS 源运行时试点 P1–P10，未合并 main）
+试点分支 `sync/upstream-3.0.0-pilot`：**2.2.10-p11**（`versionCode` 2002031，QuickJS 源运行时试点 P1–P11，未合并 main）
 技术栈：ArkWeb 宿主 + ArkTS 桥 + loopback HTTP 服务（`127.0.0.1:17860`）
 
 文末「[验证与测试记录](#验证与测试记录)」是移植过程中实际跑过的检查项（含命令、用例数与结果，
 以及**未覆盖**的部分），可作为回归时的自检清单。
+
+---
+
+## [2.2.10-p11] 2026-11-29 — 媒体磁盘缓存与 cache_* 命令落地
+
+**背景**：`cache_clear` 一直在假报。ArkTS 侧 `clearCache()` 只打一行日志，LocalServer 每个 `/img` 请求都直连上游；设置页却提示「应用内缓存已清理」。另两个上游命令 `cache_stats` / `cache_set_limit` 在桥里根本没有实现。
+
+- 新增 `core/MediaCache.ets`：封面图磁盘缓存（`cacheDir/media`）。
+  - 只缓存 `/img` **解密后**的图片：封面重复请求最多、收益直接；分片体积大且对首帧延迟敏感，同步写盘会影响播放，所以 `/seg` 仍直连上游。
+  - 索引 `cacheDir/media/index.json`（url/key/size/atime + nextId + limitMb）。清理与淘汰都按索引逐个删文件，**不新增 `fileIo.readdirSync` 依赖**（目标 SDK 无此 API）。
+  - 淘汰：超上限按 atime 淘汰最旧（目标压到上限的 90%），另有 3000 条目上限；`0` = 不限。
+- `LocalServer.serveImage`：命中缓存直接回包并带 `X-HG-Cache: hit`；未命中解密成功后写入。
+- `Bridge` 新增 `cacheStats` / `cacheSetLimit` / `cacheClear`（`reply()` JSON 约定），删除原来的空壳 `clearCache()`；`Index.ets` 注册三项并 `MediaCache.init(context)`（早于 LocalServer）。
+- JS 桥：`cache_stats` / `cache_set_limit` / `cache_clear` 走 `nativeInvoke`；非鸿蒙宿主返回 0 值，保住浏览器/桌面构建。
+- 设置页「清理缓存」：打开时显示**真实占用**（字节→ KB/MB/GB）与文件数，新增上限选择（不限 / 128 / 256 / 512 / 1024 MB，即时生效并触发淘汰），成功后提示「已清理 N 个文件 · X MB」或「没有可清理的缓存」，文案不再提「WebKit 媒体缓存」。
+- 未做：`source_lan_push_*` / `tv_peer_*`。fork 前端没有 `TvLanPushPanel` / `tvSync` / `QrCode`，这些命令**没有任何调用方**；对应上游是 64KB 的 Rust 局域网服务（TCP 17656 + UDP 17655 发现 + 配对密钥），只写桥命令属于死代码且无法真机验收。需与 TV 配对 UI 一并移植。
+- 版本 `2.2.10-p11` / `2002031`；提交 `227e551`；构建 run 56。
 
 ---
 
