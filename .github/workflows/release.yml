@@ -5,7 +5,9 @@ run-name: "Release · ${{ inputs.tag != '' && inputs.tag || github.ref_name }}${
 # 日常 CI 校验见 .github/workflows/ci.yml；TV 版独立发版见 .github/workflows/tv-release.yml。
 on:
   push:
-    tags: ["v*"]
+    # 预发布 tag（如 v2.2.10-p12）只发鸿蒙 HAP，不触发桌面端全平台打包；
+    # 否则 preflight 会拿 "2.2.10-p12" 去跑 set-version，直接失败并给 tag 挂红叉。
+    tags: ["v*", "!v*-*"]
   workflow_dispatch:
     inputs:
       platforms:
