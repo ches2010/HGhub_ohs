@@ -19,6 +19,15 @@ import { isBalanceVolumeSupported } from "../playback/balanceVolume";
 import { IBack, IBoltF, IBroom, IChevR, ICompress, IGlobe, IHeart, IHome, IInfo, ILink, ILockF, IMoon, IRefresh, ISun, IVol, IVolMute } from "../../shared/ui/icons";
 import { LOCALE_OPTIONS, N_, setLocale, tr, useLocale, type Locale } from "../../shared/i18n";
 
+/** 缓存占用展示：0 → 0 MB，<1MB 用 KB，>1GB 用 GB。 */
+function fmtBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  const mb = bytes / (1024 * 1024);
+  if (mb < 1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  if (mb < 1024) return `${mb.toFixed(mb < 10 ? 1 : 0)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
+}
+
 const SETTING_GROUPS = [N_("外观"), N_("播放"), N_("内容偏好"), N_("本地数据"), N_("网络"), N_("播放诊断"), N_("视频源"), N_("其他")] as const;
 type SettingGroup = typeof SETTING_GROUPS[number];
 
@@ -27,7 +36,7 @@ type SettingGroup = typeof SETTING_GROUPS[number];
 export default function Settings({ onBack, initialSection }: { onBack: () => void; wide: boolean; initialSection?: "内容偏好" }) {
   const locale = useLocale();
   const [localeBusy, setLocaleBusy] = useState(false);
-  const { theme, themePreference, setTheme, favs, history, muteOnStartup, setMuteOnStartup, preferHevc, setPreferHevc, balanceVolume, setBalanceVolume, fsIdleSecs, setFsIdleSecs, startupTab, setStartupTab, ambientGlow, setAmbientGlow, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity, toast, push } = useStore();
+  const { theme, themePreference, setTheme, favs, history, muteOnStartup, setMuteOnStartup, preferHevc, setPreferHevc, balanceVolume, setBalanceVolume, fsIdleSecs, setFsIdleSecs, startupTab, setStartupTab, ambientGlow, setAmbientGlow, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity, toast } = useStore();
   const [about, setAbout] = useState(false);
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
@@ -38,6 +47,8 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
   const [clearError, setClearError] = useState("");
   const [lineError, setLineError] = useState("");
   const [clearing, setClearing] = useState(false);
+  const [cacheStats, setCacheStats] = useState<{ bytes: number; items: number; limitMb: number } | null>(null);
+  const [cacheLimitBusy, setCacheLimitBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   /** 应用内更新进行到哪一步（空串=没在更新） */
@@ -66,6 +77,30 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
     })}>{children}</SettingsSection>;
 
   useEffect(() => { void initPlaybackLog(); }, []);
+
+  // 打开「清理缓存」时拉一次真实占用；非鸿蒙宿主或缓存未初始化时静默
+  useEffect(() => {
+    if (!clearOpen) return;
+    let alive = true;
+    api.cacheStats()
+      .then((next) => { if (alive) setCacheStats(next); })
+      .catch(() => { /* 忽略：桌面/浏览器构建没有原生缓存 */ });
+    return () => { alive = false; };
+  }, [clearOpen]);
+
+  const changeCacheLimit = async (mb: number): Promise<void> => {
+    if (cacheLimitBusy) return;
+    setCacheLimitBusy(true);
+    try {
+      const next = await api.cacheSetLimit(mb);
+      setCacheStats(next);
+      toast(mb === 0 ? tr("缓存上限已设为不限") : tr("缓存上限已设为 {0} MB", String(mb)), "ok");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "info");
+    } finally {
+      setCacheLimitBusy(false);
+    }
+  };
 
   const readLine = () => { api.lineState().then((state) => { setLineBase(state.base); setLineError(""); }).catch(() => setLineError(tr("线路读取失败，点击重新选择"))); };
   useEffect(() => {
@@ -349,17 +384,7 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
             </Button>
             {playbackLog.path && <details className="ios-settings-log-path text-[12px] text-mut"><summary className="cursor-pointer py-3">{tr("查看日志保存位置")}</summary><p className="break-all select-text pb-3">{playbackLog.path}</p></details>}
           </>)}
-          {section(N_("视频源"), <>
-            <Button onClick={() => push({ kind: "sources" })} className="ios-settings-row text-left pressable">
-              <span className="ios-setting-icon"><ILink size={15} /></span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[14px] text-on">{tr("打开完整源管理")}</div>
-                <div className="text-[12px] text-mut">{tr("自适应的整页管理：导入、测试、更新、版本回滚")}</div>
-              </div>
-              <IChevR size={15} className="text-mut" />
-            </Button>
-            <SourceManagerSettings />
-          </>)}
+          {section(N_("视频源"), <SourceManagerSettings />)}
           {section(N_("其他"), <>
             <Button onClick={checkUpdate} disabled={checking} className="ios-settings-row text-left pressable disabled:opacity-60">
               <span className="ios-setting-icon">{checking ? <Loader label={tr("正在检查更新")} className="size-4" /> : <IRefresh size={16} />}</span>
@@ -466,7 +491,22 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
       <Modal label={tr("清理缓存")} open={clearOpen} onClose={() => { if (!clearBusy.current) setClearOpen(false); }} width={330}>
         <div className="p-5">
           <div className="text-[15px] font-bold text-on">{tr("清理缓存")}</div>
-          <p className="text-[13px] text-mut leading-relaxed mt-2">{tr("清除封面、播放列表、Key/分片缓存；Linux 桌面版还会选择性清理 WebKit HTTP/媒体磁盘缓存。登录、收藏、观看记录与本地设置都会保留。")}</p>
+          <p className="text-[13px] text-mut leading-relaxed mt-2">{tr("清除已缓存的封面图片（磁盘）。登录、收藏、观看记录与本地设置都会保留。")}</p>
+          {cacheStats && (
+            <div className="mt-3 rounded-(--r-sm) bg-s2 p-3">
+              <div className="text-[12px] text-mut">{tr("当前占用 {0} · {1} 个文件", fmtBytes(cacheStats.bytes), String(cacheStats.items))}</div>
+              <div className="mt-2 text-[12px] text-on">{tr("缓存上限")}</div>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {[0, 128, 256, 512, 1024].map((mb) => (
+                  <Button key={mb} disabled={cacheLimitBusy} aria-pressed={cacheStats.limitMb === mb}
+                    onClick={() => { void changeCacheLimit(mb); }}
+                    className={`h-7 rounded-(--r-sm) px-2.5 text-[12px] pressable disabled:opacity-50 ${cacheStats.limitMb === mb ? "bg-primary text-on-primary" : "bg-s3 text-on"}`}>
+                    {mb === 0 ? tr("不限") : `${mb} MB`}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
           {clearError && <p role="alert" className="text-[13px] text-danger mt-3">{clearError}</p>}
           <div className="flex gap-2 mt-5">
             <Button disabled={clearing} onClick={() => setClearOpen(false)} className="flex-1 h-9 rounded-(--r-ctl) bg-s3 text-[14px] text-on/80 pressable">{tr("取消")}</Button>
@@ -477,7 +517,10 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
               try {
                 const cleared = await api.clearCache();
                 setClearOpen(false);
-                toast(cleared.webCache ? tr("缓存已清理（含 WebKit 媒体缓存）") : tr("应用内缓存已清理"), "ok");
+                setCacheStats({ bytes: cleared.bytes, items: cleared.items, limitMb: cleared.limitMb });
+                toast(cleared.clearedItems > 0
+                  ? tr("已清理 {0} 个文件 · {1}", String(cleared.clearedItems), fmtBytes(cleared.clearedBytes))
+                  : tr("没有可清理的缓存"), "ok");
               } catch (error) {
                 setClearError(error instanceof Error ? error.message : String(error || tr("清理失败，请重试")));
               } finally { clearBusy.current = false; setClearing(false); }

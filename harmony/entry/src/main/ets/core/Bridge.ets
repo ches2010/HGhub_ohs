@@ -20,6 +20,7 @@ import { httpRequest } from './Http';
 import { PlaybackLog } from './PlaybackLog';
 import { SourceManager } from './SourceManager';
 import { saveSourceAuthToken } from './SourceAuth';
+import { MediaCache } from './MediaCache';
 
 const TAG: string = 'HGhubX';
 
@@ -452,15 +453,46 @@ export class Bridge {
     return snapshot;
   }
 
-  /**
-   * 前端「清除缓存」。
-   *
-   * 这里刻意**不做** `WebStorage.deleteAllData()`：那会顺带清掉 localStorage 里的
-   * 登录态、线路选择与观看记录，而 Rust 版清的是内存里的封面/播放列表缓存。
-   * 移植版的媒体代理（LocalServer）本身不做内容缓存，静态资源由
-   * `Cache-Control: no-cache` 控制，所以最贴近原语义的是「无可清理 + 记一条日志」。
-   */
-  clearCache(): void {
-    hilog.info(0x0000, TAG, 'cache_clear requested (no in-memory cache in HarmonyOS port)');
+  /* —— 媒体缓存（对齐上游 cache_stats / cache_set_limit / cache_clear） ——
+   * 刻意**不做** `WebStorage.deleteAllData()`：那会顺带清掉 localStorage 里的登录态、
+   * 线路选择与观看记录。这里清的是 LocalServer 的封面磁盘缓存（MediaCache）。 */
+
+  cacheStats(reqId: string): void {
+    const cache = MediaCache.get();
+    if (cache === null) {
+      this.reply(reqId, false, '媒体缓存未初始化');
+      return;
+    }
+    try {
+      this.reply(reqId, true, JSON.stringify(cache.stats()));
+    } catch (err) {
+      this.reply(reqId, false, (err as Error).message);
+    }
+  }
+
+  cacheSetLimit(reqId: string, mb: number): void {
+    const cache = MediaCache.get();
+    if (cache === null) {
+      this.reply(reqId, false, '媒体缓存未初始化');
+      return;
+    }
+    try {
+      this.reply(reqId, true, JSON.stringify(cache.setLimitMb(Number(mb))));
+    } catch (err) {
+      this.reply(reqId, false, (err as Error).message);
+    }
+  }
+
+  cacheClear(reqId: string): void {
+    const cache = MediaCache.get();
+    if (cache === null) {
+      this.reply(reqId, false, '媒体缓存未初始化');
+      return;
+    }
+    try {
+      this.reply(reqId, true, JSON.stringify(cache.clear()));
+    } catch (err) {
+      this.reply(reqId, false, (err as Error).message);
+    }
   }
 }

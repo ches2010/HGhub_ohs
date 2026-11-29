@@ -4,6 +4,7 @@ import { webview } from '@kit.ArkWeb';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { util } from '@kit.ArkTS';
 import { LocalServer } from '../core/LocalServer';
+import { MediaCache } from '../core/MediaCache';
 import { Bridge, setSharedBridge } from '../core/Bridge';
 import { httpRequest } from '../core/Http';
 import { setPasteRequester } from '../core/Bridge';
@@ -49,6 +50,8 @@ struct Index {
     setSharedBridge(bridge);
     setPasteRequester(() => { this.pasteButtonVisible = true; });
 
+    // 媒体缓存要早于 LocalServer：/img 命中缓存时直接回包，不再请求上游
+    MediaCache.init(context);
     const server = new LocalServer(context.resourceManager, PORT, () => {
       const b = this.bridge;
       return b === null ? 'https://huangguoai.com' : b.currentBase();
@@ -218,7 +221,7 @@ struct Index {
           this.controller.registerJavaScriptProxy(
             bridge,
             'hghub',
-            ['http', 'setBase', 'openUrl', 'setOrientation', 'log', 'clearCache', 'setBackEnabled', 'background', 'netInfo',
+            ['http', 'setBase', 'openUrl', 'setOrientation', 'log', 'cacheStats', 'cacheSetLimit', 'cacheClear', 'setBackEnabled', 'background', 'netInfo',
             'playbackLogStatus', 'playbackLogSet', 'playbackLogAppend', 'playbackLogRead',
             'sourceState', 'sourceImportDemo', 'sourceTest', 'sourceActivate', 'sourceRollback', 'sourceRemove',
             'sourceImport', 'sourceExportShareCode', 'sourceSetAllowUntrusted', 'sourceCheckUpdate', 'sourceSetAuthToken', 'sourceTakeDeepLink', 'requestPaste', 'sourceRevertVersion']

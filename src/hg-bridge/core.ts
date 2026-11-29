@@ -1894,13 +1894,15 @@ export async function invoke<T = Json>(cmd: string, args: Record<string, Json> =
         /* 桥未注入时静默 */
       }
       return null as T;
+    case "cache_stats":
+      if (!hasHarmonyBridge()) return { bytes: 0, items: 0, limitMb: 0 } as T;
+      return (await nativeInvoke("cacheStats")) as T;
+    case "cache_set_limit":
+      if (!hasHarmonyBridge()) return { bytes: 0, items: 0, limitMb: 0 } as T;
+      return (await nativeInvoke("cacheSetLimit", Number(a.mb ?? 0))) as T;
     case "cache_clear":
-      try {
-        native().clearCache();
-      } catch {
-        /* 桥未注入时仍返回明确的“无可清理 Web 缓存”结果 */
-      }
-      return { webCache: false, platform: "harmonyos" } as T;
+      if (!hasHarmonyBridge()) return { clearedBytes: 0, clearedItems: 0, bytes: 0, items: 0, limitMb: 0 } as T;
+      return (await nativeInvoke("cacheClear")) as T;
     case "plugin:app|background":
     case "plugin:app|exit":
       // App.tsx 返回链的末端。鸿蒙版按系统习惯「退到后台」而不是杀进程：

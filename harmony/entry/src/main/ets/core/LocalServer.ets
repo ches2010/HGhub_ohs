@@ -17,6 +17,7 @@ import { socket } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { resourceManager } from '@kit.LocalizationKit';
 import { httpRequest } from './Http';
+import { MediaCache } from './MediaCache';
 import {
   aesCbcDecrypt,
   decodeText,
@@ -526,6 +527,17 @@ export class LocalServer {
       await this.send(client, 400, 'Bad Request', 'text/plain', encodeText('missing u'), []);
       return;
     }
+    const cache = MediaCache.get();
+    if (cache !== null) {
+      const hit = cache.get(url);
+      if (hit !== null) {
+        await this.send(client, 200, 'OK', imageKind(hit), hit, [
+          'Cache-Control: public, max-age=3600',
+          'X-HG-Cache: hit'
+        ]);
+        return;
+      }
+    }
     try {
       const raw = await this.fetchUpstream(url);
       let plain = raw;
@@ -536,6 +548,9 @@ export class LocalServer {
       if (kind.length === 0) {
         await this.send(client, 502, 'Bad Gateway', 'text/plain', encodeText('not an image'), []);
         return;
+      }
+      if (cache !== null) {
+        cache.put(url, plain);
       }
       await this.send(client, 200, 'OK', kind, plain, [
         'Cache-Control: public, max-age=3600'
