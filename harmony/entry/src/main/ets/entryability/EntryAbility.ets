@@ -38,18 +38,53 @@ export default class EntryAbility extends UIAbility {
 
   private runSourcePilotTest(): void {
     const manager = new SourceManager(this.context);
-    manager.importDemo()
-      .then(() => {
-        hilog.info(0x0000, TAG, 'source pilot state: %{public}s', JSON.stringify(manager.state()));
-        return manager.test(DEMO_ID);
-      })
+    const before = manager.state();
+    const firstRun: boolean = before.installed.length === 0;
+    const hadActiveAtBoot: boolean = before.activeId !== null;
+    /* v3 壳：自检只在「空库首启」时播下示例源；并且只在没有激活源时才激活它。
+       否则每次冷启动都会顶掉用户自己选的正式源，还会把已移除的示例源又装回来。 */
+    if (firstRun) {
+      manager.importDemo()
+        .then(() => this.afterDemoSeed(manager, firstRun, hadActiveAtBoot))
+        .catch((err: Error) => {
+          hilog.error(0x0000, TAG, 'source pilot failed: %{public}s', err.message);
+        });
+      return;
+    }
+    this.afterDemoSeed(manager, firstRun, hadActiveAtBoot);
+  }
+
+  private afterDemoSeed(manager: SourceManager, firstRun: boolean, hadActiveAtBoot: boolean): void {
+    hilog.info(0x0000, TAG, 'source pilot state: %{public}s', JSON.stringify(manager.state()));
+    const current = manager.state();
+    let demoInstalled: boolean = false;
+    for (const item of current.installed) {
+      if (item.id === DEMO_ID) {
+        demoInstalled = true;
+        break;
+      }
+    }
+    if (demoInstalled && (firstRun || !hadActiveAtBoot)) {
+      manager.activate(DEMO_ID);
+      hilog.info(0x0000, TAG, 'source pilot active: %{public}s', JSON.stringify(manager.state()));
+    }
+    if (!demoInstalled) {
+      this.logHostAndPackage(manager);
+      return;
+    }
+    manager.test(DEMO_ID)
       .then((result: string) => {
         const head: string = result.length > 160 ? result.substring(0, 160) : result;
         hilog.info(0x0000, TAG, 'source pilot test: %{public}s', head);
-        manager.activate(DEMO_ID);
-        hilog.info(0x0000, TAG, 'source pilot active: %{public}s', JSON.stringify(manager.state()));
-        return manager.hostPilotCheck();
       })
+      .catch((err: Error) => {
+        hilog.error(0x0000, TAG, 'source pilot test failed: %{public}s', err.message);
+      })
+      .then(() => this.logHostAndPackage(manager));
+  }
+
+  private logHostAndPackage(manager: SourceManager): void {
+    manager.hostPilotCheck()
       .then((hostResult: string) => {
         const head: string = hostResult.length > 240 ? hostResult.substring(0, 240) : hostResult;
         hilog.info(0x0000, TAG, 'source host pilot: %{public}s', head);
@@ -63,7 +98,7 @@ export default class EntryAbility extends UIAbility {
           });
       })
       .catch((err: Error) => {
-        hilog.error(0x0000, TAG, 'source pilot failed: %{public}s', err.message);
+        hilog.error(0x0000, TAG, 'source host pilot failed: %{public}s', err.message);
       });
   }
 
