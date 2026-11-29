@@ -9,6 +9,7 @@ import { runBack } from "../shared/lib/back";
 import { exitDocumentFullscreen, getFullscreenElement } from "../shared/lib/fullscreen";
 import Home from "../features/feed/Home";
 import LoginModal from "../features/account/LoginModal";
+import DemoSourceBanner from "./DemoSourceBanner";
 import { ToastHost } from "../shared/ui/ui";
 import { DesktopRail, DesktopTitleBar } from "./shell/DesktopChrome";
 import ResizeHandles from "./shell/ResizeHandles";
@@ -26,6 +27,7 @@ const Category = lazy(() => import("../features/category/Category"));
 const ChannelPage = lazy(() => import("../features/category/Category").then(module => ({ default: module.ChannelPage })));
 const Profile = lazy(() => import("../features/account/Profile"));
 const SettingsPage = lazy(() => import("../features/settings/Settings"));
+const SourceManagerPage = lazy(() => import("../features/sources/SourceManagerPage"));
 const PostsPage = lazy(() => import("../features/posts/Posts").then(module => ({ default: module.PostsPage })));
 const PostDetail = lazy(() => import("../features/posts/Posts").then(module => ({ default: module.PostDetail })));
 const TopicsPage = lazy(() => import("../features/discover/Discover").then(module => ({ default: module.TopicsPage })));
@@ -97,6 +99,7 @@ function StackPageContent({ page, onBack, wide, top, bottomInset, loginOpen }: {
   if (page.kind === "channel") return <ChannelPage cate={page.cate} name={page.name} onBack={onBack} wide={wide} />;
   if (page.kind === "ranks") return <RankPage onBack={onBack} wide={wide} />;
   if (page.kind === "settings") return <SettingsPage onBack={onBack} wide={wide} initialSection={page.section} />;
+  if (page.kind === "sources") return <SourceManagerPage onBack={onBack} wide={wide} />;
   if (page.kind === "posts") return <PostsPage onBack={onBack} wide={wide} />;
   if (page.kind === "post") return <PostDetail id={page.id} onBack={onBack} active={top && !loginOpen} />;
   if (page.kind === "topics") return <TopicsPage onBack={onBack} wide={wide} />;
@@ -261,22 +264,25 @@ function AppBody() {
 
   return (
     <div className={`absolute inset-0 flex bg-canvas plat-${platform}`}>
-      <div ref={mainRef} className="relative flex-1 min-w-0 overflow-hidden win-main">
-        <MainTabs wide={wide} pageActive={pageActive} covered={stack.length > 0} bottomInset={bottomInset} />
+      <div ref={mainRef} className="relative flex min-w-0 flex-1 flex-col overflow-hidden win-main">
+        <DemoSourceBanner />
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          <MainTabs wide={wide} pageActive={pageActive} covered={stack.length > 0} bottomInset={bottomInset} />
 
-        {stack.map((p, i) => {
-          const top = i === stack.length - 1;
-          return (
-            <LayerBox key={p.key} hidden={!top} inert={!top} ariaHidden={!top || loginOpen}
-              className="absolute inset-0 bg-bg isolate"
-              enterClass={platform === "android" && p.kind === "feed" ? undefined : "a-page-in"}
-              style={{ zIndex: 30 + i }}>
-              <StackPage page={p} onBack={pop} wide={wide} top={top} bottomInset={stackInset} loginOpen={loginOpen} />
-            </LayerBox>
-          );
-        })}
+          {stack.map((p, i) => {
+            const top = i === stack.length - 1;
+            return (
+              <LayerBox key={p.key} hidden={!top} inert={!top} ariaHidden={!top || loginOpen}
+                className="absolute inset-0 bg-bg isolate"
+                enterClass={platform === "android" && p.kind === "feed" ? undefined : "a-page-in"}
+                style={{ zIndex: 30 + i }}>
+                <StackPage page={p} onBack={pop} wide={wide} top={top} bottomInset={stackInset} loginOpen={loginOpen} />
+              </LayerBox>
+            );
+          })}
 
-        {!fs && !clean && !locked && stack.length === 0 && <TabBar />}
+          {!fs && !clean && !locked && stack.length === 0 && <TabBar />}
+        </div>
       </div>
     </div>
   );

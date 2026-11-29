@@ -27,7 +27,7 @@ type SettingGroup = typeof SETTING_GROUPS[number];
 export default function Settings({ onBack, initialSection }: { onBack: () => void; wide: boolean; initialSection?: "内容偏好" }) {
   const locale = useLocale();
   const [localeBusy, setLocaleBusy] = useState(false);
-  const { theme, themePreference, setTheme, favs, history, muteOnStartup, setMuteOnStartup, preferHevc, setPreferHevc, balanceVolume, setBalanceVolume, fsIdleSecs, setFsIdleSecs, startupTab, setStartupTab, ambientGlow, setAmbientGlow, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity, toast } = useStore();
+  const { theme, themePreference, setTheme, favs, history, muteOnStartup, setMuteOnStartup, preferHevc, setPreferHevc, balanceVolume, setBalanceVolume, fsIdleSecs, setFsIdleSecs, startupTab, setStartupTab, ambientGlow, setAmbientGlow, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity, toast, push } = useStore();
   const [about, setAbout] = useState(false);
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
@@ -349,7 +349,17 @@ export default function Settings({ onBack, initialSection }: { onBack: () => voi
             </Button>
             {playbackLog.path && <details className="ios-settings-log-path text-[12px] text-mut"><summary className="cursor-pointer py-3">{tr("查看日志保存位置")}</summary><p className="break-all select-text pb-3">{playbackLog.path}</p></details>}
           </>)}
-          {section(N_("视频源"), <SourceManagerSettings />)}
+          {section(N_("视频源"), <>
+            <Button onClick={() => push({ kind: "sources" })} className="ios-settings-row text-left pressable">
+              <span className="ios-setting-icon"><ILink size={15} /></span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] text-on">{tr("打开完整源管理")}</div>
+                <div className="text-[12px] text-mut">{tr("自适应的整页管理：导入、测试、更新、版本回滚")}</div>
+              </div>
+              <IChevR size={15} className="text-mut" />
+            </Button>
+            <SourceManagerSettings />
+          </>)}
           {section(N_("其他"), <>
             <Button onClick={checkUpdate} disabled={checking} className="ios-settings-row text-left pressable disabled:opacity-60">
               <span className="ios-setting-icon">{checking ? <Loader label={tr("正在检查更新")} className="size-4" /> : <IRefresh size={16} />}</span>
